@@ -8,6 +8,7 @@ from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_community.utilities import ArxivAPIWrapper
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
+import time
 
 load_dotenv()
 
@@ -37,20 +38,45 @@ llm = ChatGroq(model="openai/gpt-oss-120b", temperature=0)
 def planner_node(state: AgentState):
     """Decides if we need more research or if we can answer."""
     print("--- PLANNER ---")
+    
+    # GUARDRAIL 1: Stop infinite loops
+    search_count = state["research_data"].count("[Planner decided to search]")
+    if search_count >= 2:
+        print("-> Max research reached. Forcing ANSWER.")
+        return {}
+
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are a research planner. Given the topic and current research, decide the next action.\n"
-                   "If you need more info, output exactly 'SEARCH' followed by the search query.\n"
-                   "If you have enough info, output exactly 'ANSWER'."),
+                   "If you need more info, output exactly 'SEARCH: ' followed by the search query.\n"
+                   "If you have enough info, output exactly 'ANSWER'.\n"
+                   "Do not search more than twice."),
         ("human", "Topic: {topic}\nCurrent Research: {research_data}")
     ])
     chain = prompt | llm
-    res = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
     
-    if res.startswith("SEARCH"):
-        query = res.replace("SEARCH", "").strip()
-        return {"research_data": state["research_data"] + f"\n[Planner decided to search]: {query}"}
-    else:
-        return {}
+    # GUARDRAIL 2: Graceful error handling
+    try:
+        res = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
+        print(f"-> Planner decision: {res}")
+        
+        if "SEARCH" in res.upper():
+            query = res.upper().replace("SEARCH:", "").replace("SEARCH", "").strip()
+            return {"research_data": state["research_data"] + f"\n[Planner decided to search]: {query}"}
+        else:
+            return {}
+            
+    except Exception as e:
+        print(f"\n[API ERROR]: {e}")
+        if "429" in str(e) or "Too Many Requests" in str(e):
+            print("-> Rate limit hit! Waiting 5 seconds before retrying...")
+            time.sleep(5) 
+            # Fallback: Just answer with what we have so we don't crash
+            print("-> Moving to Responder with current data to prevent crash.")
+            return {} 
+        else:
+            print("-> Unknown API error. Moving to Responder.")
+            return {}
+
 
 def researcher_node(state: AgentState):
     """Executes the tools based on planner's decision."""
@@ -74,8 +100,15 @@ def responder_node(state: AgentState):
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
     chain = prompt | llm
-    answer = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
-    return {"final_answer": answer}
+    
+    try:
+        answer = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
+        return {"final_answer": answer}
+    except Exception as e:
+        # If the LLM crashes here, we still want to output the raw research data so the user gets something
+        print(f"\n[RESPONDER ERROR]: {e}")
+        fallback_answer = f"I encountered an API limit error while generating the final response. However, here is the raw research I gathered:\n\n{state['research_data']}"
+        return {"final_answer": fallback_answer}
 
 # --- 4. Build the Graph ---
 def router(state: AgentState):
