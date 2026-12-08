@@ -22,14 +22,20 @@ class AgentState(TypedDict):
 # --- 2. Define Tools ---
 def search_web(query: str) -> str:
     try:
-        return DuckDuckGoSearchRun().run(query)
+        res = DuckDuckGoSearchRun().run(query)
+        print(f"[DEBUG] Web search returned {len(res)} characters.")
+        return res
     except Exception as e:
+        print(f"[DEBUG] Web search failed: {e}")
         return f"Web search failed: {e}"
 
 def search_arxiv(query: str) -> str:
     try:
-        return ArxivAPIWrapper(top_k_results=2).run(query)
+        res = ArxivAPIWrapper(top_k_results=2).run(query)
+        print(f"[DEBUG] Arxiv search returned {len(res)} characters.")
+        return res
     except Exception as e:
+        print(f"[DEBUG] Arxiv search failed: {e}")
         return f"Arxiv search failed: {e}"
 
 # --- 3. Define Nodes ---
@@ -81,14 +87,20 @@ def planner_node(state: AgentState):
 def researcher_node(state: AgentState):
     """Executes the tools based on planner's decision."""
     print("--- RESEARCHER ---")
+    
     # Extract the latest search query from the state
     latest_log = state["research_data"].split("\n")[-1]
     query = latest_log.replace("[Planner decided to search]:", "").strip()
     
-    web_res = search_web(query)
-    arxiv_res = search_arxiv(query)
+    # Clean up the query for better search results (remove "2026" and fluff)
+    clean_query = query.replace("2026", "").replace("latest", "").replace("breakthrough", "").strip()
+    print(f"-> Tool execution for query: '{clean_query}'")
     
-    new_research = f"\n--- Web Results for '{query}' ---\n{web_res}\n--- Academic Results ---\n{arxiv_res}"
+    web_res = search_web(clean_query)
+    arxiv_res = search_arxiv(clean_query)
+    
+    new_research = f"\n--- Web Results for '{clean_query}' ---\n{web_res}\n--- Academic Results ---\n{arxiv_res}"
+    
     return {"research_data": state["research_data"] + new_research}
 
 def responder_node(state: AgentState):
