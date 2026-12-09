@@ -30,14 +30,23 @@ if prompt := st.chat_input("Enter a research topic (e.g., 'Latest breakthroughs 
     st.chat_message("user").markdown(prompt)
     st.session_state.messages.append({"role": "user", "content": prompt})
 
-    # Run the agent
-    with st.spinner("Agent is planning and researching..."):
+    # Run the agent with live status updates
+    with st.status("Agent is reasoning...", expanded=True) as status:
+        st.write("Planning research strategy...")
         config = {"configurable": {"thread_id": st.session_state.thread_id}}
         inputs = {"topic": prompt, "research_data": "", "messages": [HumanMessage(content=prompt)]}
         
-        # Stream the agent's progress (optional, but we'll just run it to get the final state)
+        # Stream the agent's progress
         for output in agent_app.stream(inputs, config=config):
-            pass
+            for node_name, node_output in output.items():
+                if node_name == "planner":
+                    st.write("🧠 Planner analyzed the topic.")
+                elif node_name == "researcher":
+                    st.write("🔍 Researcher executed web and academic searches.")
+                elif node_name == "responder":
+                    st.write("✍️ Responder synthesized the final answer.")
+                    
+        status.update(label="Research complete!", state="complete", expanded=False)
             
         # Get the final state
         final_state = agent_app.get_state(config).values
