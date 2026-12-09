@@ -1,0 +1,43 @@
+import streamlit as st
+from agent import app as agent_app
+from langchain_core.messages import HumanMessage
+import uuid
+
+st.set_page_config(page_title="SuDu AI Research Agent", page_icon="🔬", layout="wide")
+
+st.title("🔬 Autonomous Research Assistant")
+st.markdown("Built with **LangGraph**, **LangChain**, and **Groq (GPT-OSS-120B)**. This agent plans, searches (Web & Arxiv), and synthesizes answers.")
+
+# Initialize chat history in session state
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+    st.session_state.thread_id = str(uuid.uuid4())
+
+# Display chat history
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+# Chat input
+if prompt := st.chat_input("Enter a research topic (e.g., 'Latest breakthroughs in cancer research')"):
+    # Display user message
+    st.chat_message("user").markdown(prompt)
+    st.session_state.messages.append({"role": "user", "content": prompt})
+
+    # Run the agent
+    with st.spinner("Agent is planning and researching..."):
+        config = {"configurable": {"thread_id": st.session_state.thread_id}}
+        inputs = {"topic": prompt, "research_data": "", "messages": [HumanMessage(content=prompt)]}
+        
+        # Stream the agent's progress (optional, but we'll just run it to get the final state)
+        for output in agent_app.stream(inputs, config=config):
+            pass
+            
+        # Get the final state
+        final_state = agent_app.get_state(config).values
+        final_answer = final_state["final_answer"]
+
+    # Display assistant response
+    with st.chat_message("assistant"):
+        st.markdown(final_answer)
+    st.session_state.messages.append({"role": "assistant", "content": final_answer})
