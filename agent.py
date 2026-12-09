@@ -76,6 +76,7 @@ def planner_node(state: AgentState):
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are a research planner. Given the topic and current research, decide the next action.\n"
+                   "IMPORTANT: If the topic contains spelling mistakes (e.g., 'brrain' instead of 'brain'), infer the correct word and use the CORRECT spelling in your search query.\n"
                    "If you need more info, output exactly 'SEARCH: ' followed by the search query.\n"
                    "If you have enough info, output exactly 'ANSWER'.\n"
                    "Do not search more than twice."),
@@ -130,13 +131,18 @@ def researcher_node(state: AgentState):
 def responder_node(state: AgentState):
     """Generates the final answer with sources."""
     print("--- RESPONDER ---")
+    
+    # If research data is completely empty or just error messages, short-circuit
+    if not state["research_data"].strip() or "failed" in state["research_data"] and "Title:" not in state["research_data"]:
+         return {"final_answer": "I couldn't find any relevant information for that topic. Could you try rephrasing or checking your spelling?"}
+
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert research assistant. Answer the user's topic using the provided research.\n"
                    "CRITICAL INSTRUCTIONS:\n"
                    "1. You MUST cite your sources using inline academic citations formatted as Markdown links.\n"
                    "2. Format them EXACTLY like this, with parentheses around the whole citation: ([Author/Org, Year](URL)).\n"
                    "3. Do NOT put a space between the closing bracket and the opening parenthesis. It must be `](`\n"
-                   "4. You must use ALL relevant sources provided in the research data. Do not rely on just one or two sources if others are provided.\n"
+                   "4. You must use ALL relevant sources provided in the research data.\n"
                    "Example: The sky is blue ([Smith, 2024](https://example.com))."),
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
@@ -144,6 +150,9 @@ def responder_node(state: AgentState):
     
     try:
         answer = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
+        # Fallback if the LLM still manages to generate an empty string
+        if not answer.strip():
+            answer = "I was unable to synthesize an answer from the search results. Please try a different query."
         return {"final_answer": answer}
     except Exception as e:
         print(f"\n[RESPONDER ERROR]: {e}")
