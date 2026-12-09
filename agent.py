@@ -30,11 +30,15 @@ def search_web(query: str) -> str:
         
         output = []
         for r in results:
-            # Extract the domain name to use as the "Author" (e.g., who.int -> WHO)
-            domain = r['href'].split('/')[2].replace('www.', '')
-            output.append(f"Source: {domain}\nTitle: {r['title']}\nURL: {r['href']}\nSnippet: {r['body']}")
+            href = r['href']
+            # Skip bad relative links from DuckDuckGo
+            if not href.startswith('http'):
+                continue 
+                
+            domain = href.split('/')[2].replace('www.', '')
+            output.append(f"Source: {domain}\nTitle: {r['title']}\nURL: {href}\nSnippet: {r['body']}")
         
-        return "\n\n".join(output)
+        return "\n\n".join(output) if output else "No valid web links found."
     except Exception as e:
         return f"Web search failed: {e}"
 
@@ -49,7 +53,6 @@ def search_arxiv(query: str) -> str:
             
         output = []
         for r in results:
-            # Extract the first author's last name and the year
             first_author = r.authors[0].name.split()[-1] if r.authors else "Unknown"
             year = r.published.year if r.published else "Unknown"
             output.append(f"Source: Arxiv\nAuthor: {first_author}\nYear: {year}\nTitle: {r.title}\nURL: {r.entry_id}\nSummary: {r.summary[:300]}...")
@@ -130,9 +133,12 @@ def responder_node(state: AgentState):
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert research assistant. Answer the user's topic using the provided research.\n"
                    "CRITICAL INSTRUCTION: You MUST cite your sources using inline academic citations formatted as Markdown links.\n"
-                   "Format them exactly like this: [Author/Org, Year](URL).\n"
-                   "For example: [WHO, 2023](https://www.who.int/...).\n"
-                   "If the year is unknown, just use the Author/Org. Do NOT use double brackets. Do NOT output raw URLs."),
+                   "Format them EXACTLY like this: [Author/Org, Year](URL).\n"
+                   "RULES:\n"
+                   "1. Do NOT put a space between the closing bracket and the opening parenthesis. It must be `](`\n"
+                   "2. Do NOT wrap the citation in extra parentheses. Just put it at the start or end of the sentence.\n"
+                   "3. Only use the URLs provided in the research data. If there are no URLs, do not create them.\n"
+                   "Example: The sky is blue [Smith, 2024](https://example.com)."),
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
     chain = prompt | llm

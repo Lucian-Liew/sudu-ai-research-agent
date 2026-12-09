@@ -2,6 +2,7 @@ import streamlit as st
 from agent import app as agent_app
 from langchain_core.messages import HumanMessage
 import uuid
+import re
 
 st.set_page_config(page_title="SuDu AI Research Agent", page_icon="🔬", layout="wide")
 
@@ -54,5 +55,6 @@ if prompt := st.chat_input("Enter a research topic (e.g., 'Latest breakthroughs 
 
     # Display assistant response
     with st.chat_message("assistant"):
+        final_answer = re.sub(r'\]\s+\(', '](', final_answer)
         st.markdown(final_answer)
     st.session_state.messages.append({"role": "assistant", "content": final_answer})
