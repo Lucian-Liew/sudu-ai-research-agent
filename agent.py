@@ -9,6 +9,7 @@ from langchain_community.utilities import ArxivAPIWrapper
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 import time
+import arxiv
 
 load_dotenv()
 
@@ -23,6 +24,8 @@ class AgentState(TypedDict):
 def search_web(query: str) -> str:
     try:
         res = DuckDuckGoSearchRun().run(query)
+        if not res or len(res.strip()) == 0:
+            return "No web results found."
         print(f"[DEBUG] Web search returned {len(res)} characters.")
         return res
     except Exception as e:
@@ -31,7 +34,19 @@ def search_web(query: str) -> str:
 
 def search_arxiv(query: str) -> str:
     try:
-        res = ArxivAPIWrapper(top_k_results=2).run(query)
+        # Using the native arxiv python package instead of the buggy LangChain wrapper
+        client = arxiv.Client()
+        search = arxiv.Search(query=query, max_results=2)
+        results = list(client.results(search))
+        
+        if not results:
+            return "No academic papers found."
+            
+        output = []
+        for r in results:
+            output.append(f"Title: {r.title}\nSummary: {r.summary[:300]}...")
+        
+        res = "\n\n".join(output)
         print(f"[DEBUG] Arxiv search returned {len(res)} characters.")
         return res
     except Exception as e:
@@ -88,18 +103,19 @@ def researcher_node(state: AgentState):
     """Executes the tools based on planner's decision."""
     print("--- RESEARCHER ---")
     
-    # Extract the latest search query from the state
-    latest_log = state["research_data"].split("\n")[-1]
-    query = latest_log.replace("[Planner decided to search]:", "").strip()
+    # Extract only the latest search query properly
+    raw_data = state["research_data"]
+    # Split by the last occurrence of the planner marker
+    latest_log = raw_data.split("[Planner decided to search]:")[-1]
+    # Get the first line (which is the actual query) and clean it
+    query = latest_log.split("\n")[0].replace("SEARCH:", "").strip()
     
-    # Clean up the query for better search results (remove "2026" and fluff)
-    clean_query = query.replace("2026", "").replace("latest", "").replace("breakthrough", "").strip()
-    print(f"-> Tool execution for query: '{clean_query}'")
+    print(f"-> Tool execution for query: '{query}'")
     
-    web_res = search_web(clean_query)
-    arxiv_res = search_arxiv(clean_query)
+    web_res = search_web(query)
+    arxiv_res = search_arxiv(query)
     
-    new_research = f"\n--- Web Results for '{clean_query}' ---\n{web_res}\n--- Academic Results ---\n{arxiv_res}"
+    new_research = f"\n--- Web Results for '{query}' ---\n{web_res}\n--- Academic Results ---\n{arxiv_res}"
     
     return {"research_data": state["research_data"] + new_research}
 
