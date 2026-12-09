@@ -24,7 +24,7 @@ class AgentState(TypedDict):
 # --- 2. Define Tools ---
 def search_web(query: str) -> str:
     try:
-        results = DDGS().text(query, max_results=3)
+        results = DDGS().text(query, max_results=5)
         if not results:
             return "No web results found."
         
@@ -45,7 +45,7 @@ def search_web(query: str) -> str:
 def search_arxiv(query: str) -> str:
     try:
         client = arxiv.Client()
-        search = arxiv.Search(query=query, max_results=2)
+        search = arxiv.Search(query=query, max_results=5)
         results = list(client.results(search))
         
         if not results:
@@ -132,13 +132,12 @@ def responder_node(state: AgentState):
     print("--- RESPONDER ---")
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert research assistant. Answer the user's topic using the provided research.\n"
-                   "CRITICAL INSTRUCTION: You MUST cite your sources using inline academic citations formatted as Markdown links.\n"
-                   "Format them EXACTLY like this: [Author/Org, Year](URL).\n"
-                   "RULES:\n"
-                   "1. Do NOT put a space between the closing bracket and the opening parenthesis. It must be `](`\n"
-                   "2. Do NOT wrap the citation in extra parentheses. Just put it at the start or end of the sentence.\n"
-                   "3. Only use the URLs provided in the research data. If there are no URLs, do not create them.\n"
-                   "Example: The sky is blue [Smith, 2024](https://example.com)."),
+                   "CRITICAL INSTRUCTIONS:\n"
+                   "1. You MUST cite your sources using inline academic citations formatted as Markdown links.\n"
+                   "2. Format them EXACTLY like this, with parentheses around the whole citation: ([Author/Org, Year](URL)).\n"
+                   "3. Do NOT put a space between the closing bracket and the opening parenthesis. It must be `](`\n"
+                   "4. You must use ALL relevant sources provided in the research data. Do not rely on just one or two sources if others are provided.\n"
+                   "Example: The sky is blue ([Smith, 2024](https://example.com))."),
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
     chain = prompt | llm

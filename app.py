@@ -55,6 +55,11 @@ if prompt := st.chat_input("Enter a research topic (e.g., 'Latest breakthroughs 
 
     # Display assistant response
     with st.chat_message("assistant"):
+        # 1. Fix any missing spaces between ] and (
         final_answer = re.sub(r'\]\s+\(', '](', final_answer)
+
+        # 2. Add parentheses around any citation that looks like [Text](URL) but isn't already wrapped
+        # This regex finds [Text](URL) not preceded by ( and not followed by )
+        final_answer = re.sub(r'(?<!\()\[([^\]]+)\]\(([^)]+)\)(?!\))', r'([\1](\2))', final_answer)
         st.markdown(final_answer)
     st.session_state.messages.append({"role": "assistant", "content": final_answer})
