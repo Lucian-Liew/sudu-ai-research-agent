@@ -6,8 +6,14 @@ import uuid
 st.set_page_config(page_title="SuDu AI Research Agent", page_icon="🔬", layout="wide")
 
 st.title("🔬 Autonomous Research Assistant")
-st.markdown("Built with **LangGraph**, **LangChain**, and **Groq (GPT-OSS-120B)**. This agent plans, searches (Web & Arxiv), and synthesizes answers.")
+st.markdown("Enter any topic, and watch the agent autonomously search the web and academic journals to synthesize a comprehensive, cited answer.")
 
+with st.sidebar:
+    st.header("About the Agent")
+    st.markdown("Built with **LangGraph**, **LangChain**, and **Groq (GPT-OSS-120B)**.")
+    st.markdown("---")
+    st.markdown("**Architecture:**\n1. Planner\n2. Researcher (Web & Arxiv)\n3. Responder")
+    
 # Initialize chat history in session state
 if "messages" not in st.session_state:
     st.session_state.messages = []
