@@ -10,6 +10,7 @@ from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 import time
 import arxiv
+from ddgs import DDGS
 
 load_dotenv()
 
@@ -23,9 +24,17 @@ class AgentState(TypedDict):
 # --- 2. Define Tools ---
 def search_web(query: str) -> str:
     try:
-        res = DuckDuckGoSearchRun().run(query)
-        if not res or len(res.strip()) == 0:
+        # Use the native ddgs library to get structured results with URLs
+        results = DDGS().text(query, max_results=3)
+        if not results:
             return "No web results found."
+        
+        output = []
+        for r in results:
+            # Format it clearly for the LLM to read
+            output.append(f"Title: {r['title']}\nURL: {r['href']}\nSnippet: {r['body']}")
+        
+        res = "\n\n".join(output)
         print(f"[DEBUG] Web search returned {len(res)} characters.")
         return res
     except Exception as e:
@@ -34,7 +43,6 @@ def search_web(query: str) -> str:
 
 def search_arxiv(query: str) -> str:
     try:
-        # Using the native arxiv python package instead of the buggy LangChain wrapper
         client = arxiv.Client()
         search = arxiv.Search(query=query, max_results=2)
         results = list(client.results(search))
@@ -44,7 +52,8 @@ def search_arxiv(query: str) -> str:
             
         output = []
         for r in results:
-            output.append(f"Title: {r.title}\nSummary: {r.summary[:300]}...")
+            # The entry_id is the Arxiv URL
+            output.append(f"Title: {r.title}\nURL: {r.entry_id}\nSummary: {r.summary[:300]}...")
         
         res = "\n\n".join(output)
         print(f"[DEBUG] Arxiv search returned {len(res)} characters.")
@@ -124,7 +133,9 @@ def responder_node(state: AgentState):
     print("--- RESPONDER ---")
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert research assistant. Answer the user's topic using the provided research.\n"
-                   "You MUST cite your sources (e.g., [Web] or [Arxiv]) at the end of your answer."),
+                   "CRITICAL INSTRUCTION: You MUST cite your sources by providing clickable markdown links using the URLs provided in the research data.\n"
+                   "Format citations like this: [Source Title](URL).\n"
+                   "If no URLs are provided in the research data, simply say 'No direct links available'."),
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
     chain = prompt | llm
@@ -133,7 +144,6 @@ def responder_node(state: AgentState):
         answer = chain.invoke({"topic": state["topic"], "research_data": state["research_data"]}).content
         return {"final_answer": answer}
     except Exception as e:
-        # If the LLM crashes here, we still want to output the raw research data so the user gets something
         print(f"\n[RESPONDER ERROR]: {e}")
         fallback_answer = f"I encountered an API limit error while generating the final response. However, here is the raw research I gathered:\n\n{state['research_data']}"
         return {"final_answer": fallback_answer}
