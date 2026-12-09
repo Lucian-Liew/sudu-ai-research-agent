@@ -24,21 +24,18 @@ class AgentState(TypedDict):
 # --- 2. Define Tools ---
 def search_web(query: str) -> str:
     try:
-        # Use the native ddgs library to get structured results with URLs
         results = DDGS().text(query, max_results=3)
         if not results:
             return "No web results found."
         
         output = []
         for r in results:
-            # Format it clearly for the LLM to read
-            output.append(f"Title: {r['title']}\nURL: {r['href']}\nSnippet: {r['body']}")
+            # Extract the domain name to use as the "Author" (e.g., who.int -> WHO)
+            domain = r['href'].split('/')[2].replace('www.', '')
+            output.append(f"Source: {domain}\nTitle: {r['title']}\nURL: {r['href']}\nSnippet: {r['body']}")
         
-        res = "\n\n".join(output)
-        print(f"[DEBUG] Web search returned {len(res)} characters.")
-        return res
+        return "\n\n".join(output)
     except Exception as e:
-        print(f"[DEBUG] Web search failed: {e}")
         return f"Web search failed: {e}"
 
 def search_arxiv(query: str) -> str:
@@ -52,14 +49,13 @@ def search_arxiv(query: str) -> str:
             
         output = []
         for r in results:
-            # The entry_id is the Arxiv URL
-            output.append(f"Title: {r.title}\nURL: {r.entry_id}\nSummary: {r.summary[:300]}...")
+            # Extract the first author's last name and the year
+            first_author = r.authors[0].name.split()[-1] if r.authors else "Unknown"
+            year = r.published.year if r.published else "Unknown"
+            output.append(f"Source: Arxiv\nAuthor: {first_author}\nYear: {year}\nTitle: {r.title}\nURL: {r.entry_id}\nSummary: {r.summary[:300]}...")
         
-        res = "\n\n".join(output)
-        print(f"[DEBUG] Arxiv search returned {len(res)} characters.")
-        return res
+        return "\n\n".join(output)
     except Exception as e:
-        print(f"[DEBUG] Arxiv search failed: {e}")
         return f"Arxiv search failed: {e}"
 
 # --- 3. Define Nodes ---
@@ -133,9 +129,10 @@ def responder_node(state: AgentState):
     print("--- RESPONDER ---")
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert research assistant. Answer the user's topic using the provided research.\n"
-                   "CRITICAL INSTRUCTION: You MUST cite your sources by providing clickable markdown links using the URLs provided in the research data.\n"
-                   "Format citations like this: [Source Title](URL).\n"
-                   "If no URLs are provided in the research data, simply say 'No direct links available'."),
+                   "CRITICAL INSTRUCTION: You MUST cite your sources using inline academic citations formatted as Markdown links.\n"
+                   "Format them exactly like this: [Author/Org, Year](URL).\n"
+                   "For example: [WHO, 2023](https://www.who.int/...).\n"
+                   "If the year is unknown, just use the Author/Org. Do NOT use double brackets. Do NOT output raw URLs."),
         ("human", "Topic: {topic}\nResearch Data: {research_data}")
     ])
     chain = prompt | llm
@@ -145,8 +142,7 @@ def responder_node(state: AgentState):
         return {"final_answer": answer}
     except Exception as e:
         print(f"\n[RESPONDER ERROR]: {e}")
-        fallback_answer = f"I encountered an API limit error while generating the final response. However, here is the raw research I gathered:\n\n{state['research_data']}"
-        return {"final_answer": fallback_answer}
+        return {"final_answer": f"Error generating response: {e}"}
 
 # --- 4. Build the Graph ---
 def router(state: AgentState):
